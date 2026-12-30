@@ -46,9 +46,15 @@ struct AnalysisRequest {
     /// The profile's checklist, and the answers heard so far by key.
     var checklist: [ChecklistItem] = []
     var checklistAnswers: [String: String] = [:]
+    /// Ticks the user took off, by key: the answer that was wrong. Sent with the
+    /// open item so the same words do not tick it again.
+    var checklistRejected: [String: String] = [:]
     /// The last few coach lines, oldest first, so the model can see what the
     /// user has already been told and move on.
     var recentCoachLines: [String] = []
+    /// How many passes in a row the last coach line has been returned unchanged.
+    /// Sent so a held line is checked against the newest talk, not kept by habit.
+    var coachLinePasses: Int = 0
     /// The matched calendar invite (title, guests, notes), when the user lets
     /// the copilot read it. Written by whoever sent the invite — carried as
     /// delimited data, never as the user's own brief.
@@ -340,12 +346,25 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
     not only the last line.
     """
 
+    /// Sent with the user's last coach lines. A new question every pass was
+    /// noise, and a line held too long went stale and missed what the other side
+    /// had just said. So: follow anything new first, and only when nothing new
+    /// was said keep the last line word for word, never a reworded or swapped one.
     static let coachMemoryRule = """
-    Your last coach lines, oldest first. The user has seen them. A question or statement that \
-    is already in this list twice, in any wording, is spent: do not give it again unless the \
-    other side has just raised that subject or the call is ending. Give a different open \
-    point that fits the talk now. If none fits, tell the user in a few words to keep \
-    listening and what to listen for, with no question. That is better than a repeat.
+    Your last coach lines, oldest first. The user has seen them, and the last one is still \
+    on screen. First read what was said since that line. If the other side said something \
+    new that matters (a number, a worry, a condition, a question, a name, money, a date), \
+    or the user has moved the talk on, the coach line follows that now, in their words. A \
+    line about a subject the talk has left is stale: replace it. If the user has done most \
+    of the talking since the line went up, the new line tells them to stop and hand the \
+    talk back, with the question. Only when nothing new \
+    that matters was said, and the user has not said your last line and the other side has \
+    not answered it, return that line again word for word. Do not reword it, and do not \
+    swap it for another question just to show something new: a screen that stays still is \
+    better than a new question every pass. A point that is in this list twice in different \
+    words is spent: do not give it again unless the other side has just raised it or the \
+    call is ending. Go back to something from minutes ago only when the current subject \
+    ends. Only when no open point fits, tell the user in a few words what to listen for.
     """
 
     /// Assembles the analysis user turn — shared verbatim by every provider so
@@ -403,13 +422,19 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
         sections.append("Already shown insights (do not repeat):\n\(knownList)")
         if !request.checklist.isEmpty {
             let list = request.checklist.map { item in
-                request.checklistAnswers[item.key].map { "[x] \(item.key) (\(item.label)): \($0)" }
-                    ?? "[ ] \(item.key) (\(item.label)): \(item.guide)"
+                if let answer = request.checklistAnswers[item.key] { return "[x] \(item.key) (\(item.label)): \(answer)" }
+                let open = "[ ] \(item.key) (\(item.label)): \(item.guide)"
+                guard let wrong = request.checklistRejected[item.key] else { return open }
+                return open + " The user took off a tick for \"\(wrong)\": that did not answer it."
             }.joined(separator: "\n")
             sections.append(checklistRule + "\n" + list)
         }
         if !request.recentCoachLines.isEmpty {
-            sections.append(coachMemoryRule + "\n" + request.recentCoachLines.map { "- \($0)" }.joined(separator: "\n"))
+            var memory = coachMemoryRule + "\n" + request.recentCoachLines.map { "- \($0)" }.joined(separator: "\n")
+            if request.coachLinePasses >= 2 {
+                memory += "\nThe last line has been on screen for \(request.coachLinePasses) passes. Keep it only if the newest talk is still about it."
+            }
+            sections.append(memory)
         }
         sections.append("Rolling transcript (oldest to newest):\n<transcript>\n\(request.transcript)\n</transcript>")
 

@@ -756,6 +756,7 @@ enum ProfileTest {
 
     // The checklist: items travel with the profile, answers are kept for the
     // whole call and sent back, and a profile without one is untouched.
+    @MainActor
     static func testChecklist() {
         let items = [ChecklistItem(key: "decider", label: "Who decides", guide: "The person who says yes."),
                      ChecklistItem(key: "date", label: "Next date", guide: "A named day.")]
@@ -789,6 +790,35 @@ enum ProfileTest {
         check("checklist: answered item sent with its answer", content.contains("[x] decider (Who decides): The board, via a@b.co"))
         check("checklist: open item sent with its guide", content.contains("[ ] date (Next date): A named day."))
         check("checklist: earlier coach lines sent", content.contains("- Ask who signs, a@b.co?"))
+        check("checklist: the coach follows what is new, and holds its line only when nothing is",
+              ClaudeAnalysisProvider.coachMemoryRule.contains("the coach line follows that now")
+              && ClaudeAnalysisProvider.coachMemoryRule.contains("return that line again word for word"))
+        check("checklist: a fresh coach line carries no age", !content.contains("has been on screen for"))
+        var held = request
+        held.coachLinePasses = 3
+        check("checklist: a held coach line is sent with how long it has been up",
+              ClaudeAnalysisProvider.analysisUserContent(held).contains("The last line has been on screen for 3 passes."))
+        var corrected = request
+        corrected.checklistAnswers = [:]
+        corrected.checklistRejected = ["decider": "The board, via a@b.co"]
+        let reopened = ClaudeAnalysisProvider.analysisUserContent(corrected)
+        check("checklist: an unticked item is sent open, with the answer that was wrong",
+              reopened.contains("[ ] decider (Who decides):") && reopened.contains("took off a tick for \"The board, via a@b.co\""))
+        var corrector = Redactor(hideNames: false)
+        check("checklist: a rejected answer is redacted",
+              !(corrector.redact(corrected).checklistRejected["decider"] ?? "a@b.co").contains("a@b.co"))
+        check("checklist: a held coach line is remembered once",
+              CallAnalysisEngine.remembering("Ask who signs.", in: ["Ask the date.", "Ask who signs."]) == ["Ask the date.", "Ask who signs."])
+        check("checklist: a new coach line is added, twelve kept",
+              CallAnalysisEngine.remembering("13", in: (1...12).map(String.init)) == (2...13).map(String.init))
+        check("checklist: the answer the user took off cannot tick the item again",
+              CallAnalysisEngine.ticks(["decider": "The board", "date": "Friday"], rejected: ["decider": "The board"]) == ["date": "Friday"])
+        let unticking = CallAnalysisEngine()
+        unticking.seedForSnapshot(profile: nil, insights: [], sentiment: [:], read: nil, meSeconds: 0, themSeconds: 0,
+                                  checklistAnswers: ["decider": "The board", "date": "Friday"])
+        unticking.clearChecklistAnswer("decider")
+        check("checklist: unticking opens the item and keeps the wrong answer",
+              unticking.checklistAnswers == ["date": "Friday"] && unticking.checklistRejected == ["decider": "The board"])
         var redactor = Redactor(hideNames: false)
         let hidden = redactor.redact(request)
         check("checklist: answers and coach lines redacted",

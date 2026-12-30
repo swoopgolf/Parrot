@@ -60,21 +60,30 @@ struct SentimentStripView: View {
 }
 
 /// What the user wants from this call, ticked as the other side answers.
-/// The answer shows on hover. No checklist → invisible.
+/// The answer shows on hover, and a click on a tick takes it off when the
+/// model heard it wrong. No checklist → invisible.
 struct ChecklistStripView: View {
     let items: [ChecklistItem]
     let answers: [String: String]
+    var onClear: ((String) -> Void)? = nil
 
     var body: some View {
         if !items.isEmpty {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .leading)], alignment: .leading, spacing: 4) {
                 ForEach(items, id: \.key) { item in
                     let answer = answers[item.key]
-                    Label(item.label, systemImage: answer == nil ? "circle" : "checkmark.circle.fill")
+                    let label = Label(item.label, systemImage: answer == nil ? "circle" : "checkmark.circle.fill")
                         .font(Theme.Typography.sans(12, answer == nil ? .medium : .regular))
                         .foregroundStyle(answer == nil ? Theme.Colors.ink : Theme.Colors.ink3)
                         .lineLimit(1)
-                        .help(answer ?? "Still open: \(item.guide)")
+                    if let answer, let onClear {
+                        Button { onClear(item.key) } label: { label }
+                            .buttonStyle(.plain)
+                            .help("\(answer)\nNot right? Click to untick.")
+                            .accessibilityHint("Removes this tick")
+                    } else {
+                        label.help(answer ?? "Still open: \(item.guide)")
+                    }
                 }
             }
         }

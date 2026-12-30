@@ -148,7 +148,9 @@ extension Redactor {
             gauges: r.gauges)
         copy.checklist = r.checklist
         for (key, answer) in r.checklistAnswers { copy.checklistAnswers[key] = redact(answer) }
+        for (key, answer) in r.checklistRejected { copy.checklistRejected[key] = redact(answer) }
         copy.recentCoachLines = r.recentCoachLines.map { redact($0) }
+        copy.coachLinePasses = r.coachLinePasses
         copy.calendarContext = redact(r.calendarContext)
         copy.previousCallContext = redact(r.previousCallContext)
         copy.previousCallIsPrivate = r.previousCallIsPrivate

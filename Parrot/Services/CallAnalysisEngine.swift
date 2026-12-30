@@ -110,7 +110,11 @@ final class CallAnalysisEngine {
     /// Checklist answers heard so far, by item key. Kept for the whole call, so
     /// an answer that has left the transcript window is not asked for again.
     private(set) var checklistAnswers: [String: String] = [:]
+    /// Ticks the user took off, by key, with the answer that was wrong.
+    private(set) var checklistRejected: [String: String] = [:]
     private var recentCoachLines: [String] = []
+    /// Passes in a row that returned the coach line now on screen.
+    private var coachLinePasses = 0
 
     /// Overall 0-100 "how is this call going" from the latest pass.
     var callScore: Int? { sentiment["score"] }
@@ -194,6 +198,8 @@ final class CallAnalysisEngine {
         themSeconds = 0
         sentiment = [:]; sentimentRead = nil; coachLine = nil
         checklistAnswers = [:]; recentCoachLines = []
+        checklistRejected = [:]
+        coachLinePasses = 0
         activeProfile = profile
         callBrief = brief.trimmingCharacters(in: .whitespacesAndNewlines)
         self.calendarContext = calendarContext
@@ -433,7 +439,9 @@ final class CallAnalysisEngine {
             gauges: profile?.gauges ?? [],
             checklist: profile?.checklist ?? [],
             checklistAnswers: checklistAnswers,
+            checklistRejected: checklistRejected,
             recentCoachLines: recentCoachLines,
+            coachLinePasses: coachLinePasses,
             calendarContext: calendarContext,
             previousCallContext: previousCallContext,
             previousCallIsPrivate: previousCallIsPrivate,
@@ -463,11 +471,12 @@ final class CallAnalysisEngine {
             sentiment = merged
             sentimentRead = result.read
             if let coach = result.coach {
+                coachLinePasses = coach == coachLine ? coachLinePasses + 1 : 1
                 coachLine = coach
-                recentCoachLines = (recentCoachLines + [coach]).suffix(12)
+                recentCoachLines = Self.remembering(coach, in: recentCoachLines)
             }
             // The first answer stands: a later pass sees less of the call.
-            checklistAnswers.merge(result.checklist) { first, _ in first }
+            checklistAnswers.merge(Self.ticks(result.checklist, rejected: checklistRejected)) { first, _ in first }
             // The model says these already-shown items were since dealt with in
             // the conversation — clear them so stale alerts don't pile up (and
             // so the post-call report shows them Handled, not Unresolved).
@@ -570,6 +579,26 @@ final class CallAnalysisEngine {
             rerunRequested = false
             triggerAnalysis()
         }
+    }
+
+    // MARK: - Checklist and coach memory
+
+    /// The user says a tick is wrong. The item opens again, and the answer that
+    /// ticked it is kept so the model is told and the same words cannot tick it.
+    func clearChecklistAnswer(_ key: String) {
+        guard let wrong = checklistAnswers.removeValue(forKey: key) else { return }
+        checklistRejected[key] = wrong
+    }
+
+    /// A line the model held word for word is still the same line on screen,
+    /// so it is remembered once and the memory keeps twelve different lines.
+    static func remembering(_ line: String, in lines: [String]) -> [String] {
+        lines.last == line ? lines : Array((lines + [line]).suffix(12))
+    }
+
+    /// New ticks, minus any that repeat an answer the user took off.
+    static func ticks(_ new: [String: String], rejected: [String: String]) -> [String: String] {
+        new.filter { rejected[$0.key] != $0.value }
     }
 
     // MARK: - Snapshot Harness Support
