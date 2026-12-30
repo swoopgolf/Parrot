@@ -41,6 +41,7 @@ file, look it over and accept it.
 
 | Setting | Choose |
 |---|---|
+| Live Call Assistant | On |
 | Live cards | Other AI service |
 | Server URL | `https://api.anthropic.com/v1/` |
 | Model | `claude-sonnet-5-6` |
@@ -55,7 +56,7 @@ Do not pick the option called Claude. It uses an older, weaker model.
 ## Every call
 
 1. Put headphones on. On speakers, their words can show up as yours.
-2. On the Parrot dashboard pick the call profile, and type or paste a short brief: who they are, what was said before, what you need from this call.
+2. On the Dashboard, find Brief the Assistant. Pick the call profile there, and type or paste a short brief: who they are, what was said before, what you need from this call.
 3. Join the call first. Then start recording in Parrot.
 4. Tell everyone the call is being transcribed, and get their consent where the law asks for it.
 5. Glance at the panel, do not read from it. Ignore any prompt that does not fit. Replies take about ten seconds.
