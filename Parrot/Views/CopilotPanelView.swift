@@ -241,6 +241,8 @@ struct CopilotPanelView: View {
                 .foregroundStyle(engine.coachLine == nil ? Theme.Colors.ink3 : Theme.Colors.ink)
                 .fixedSize(horizontal: false, vertical: true)
 
+            ChecklistStripView(items: engine.activeProfile?.checklist ?? [], answers: engine.checklistAnswers)
+
             SentimentStripView(
                 gauges: engine.activeProfile?.gauges ?? [],
                 values: engine.sentiment,

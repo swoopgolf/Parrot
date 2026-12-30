@@ -926,6 +926,13 @@ enum CopilotSnapshot {
     static func write(to path: String) {
         let rm = RecordingManager()
         let profile = ProfilePresets.all().first { $0.name == "Sales discovery" }
+        // A profile file in PARROT_PROFILE brings its own checklist, through the real importer.
+        let file = ProcessInfo.processInfo.environment["PARROT_PROFILE"]
+            .flatMap { FileManager.default.contents(atPath: $0) }.flatMap { try? ProfileFile.decode($0) }
+        profile?.checklist = file?.profile.checklist ?? [
+            ChecklistItem(key: "decider", label: "Who signs off", guide: "The person who says yes."),
+            ChecklistItem(key: "date", label: "Next date", guide: "A named day."),
+        ]
 
         // Newest first — index 0 becomes the hero. The unhandled objection is
         // filtered into the pinned zone regardless of position.
@@ -960,7 +967,8 @@ enum CopilotSnapshot {
             read: "warming",
             coach: "Going well — stop listing features and ask who signs off on budget.",
             meSeconds: 87, themSeconds: 60,
-            brief: "Renewal call with Northwind. Legal wants to know where the data is stored."
+            brief: "Renewal call with Northwind. Legal wants to know where the data is stored.",
+            checklistAnswers: ["decider": "Dana in finance", "real_event": "Lost a renewal in March"]
         )
 
         let panel = CopilotPanelView(transcriptJumpTarget: .constant(nil))

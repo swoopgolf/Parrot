@@ -22,6 +22,15 @@ struct SentimentGauge: Codable, Identifiable, Hashable {
     var colorHex: String
 }
 
+/// One thing the user wants to have learned or agreed by the end of the call.
+/// The Assistant ticks it when the other side answers it, and works on what is left.
+struct ChecklistItem: Codable, Equatable, Hashable {
+    var key: String
+    var label: String
+    /// What counts as answered.
+    var guide: String
+}
+
 /// Which report a profile writes.
 enum ReportChoice: String, Codable {
     /// Today's report (`ReportTemplate.standard`).
@@ -88,6 +97,8 @@ final class CallProfile {
     var sharedVersion: Int = 0
     /// Where it came from: "user", "claude", "gallery", "builtin".
     var sharedSource: String? = nil
+    /// JSON [ChecklistItem]; nil = this profile has no checklist.
+    var checklistData: Data? = nil
     /// Saved versions, newest last (JSON [ProfileVersion]); see `saveVersion`.
     var versionsData: Data? = nil
 
@@ -123,6 +134,11 @@ final class CallProfile {
     var gauges: [SentimentGauge] {
         get { (try? JSONDecoder().decode([SentimentGauge].self, from: gaugesData)) ?? [] }
         set { gaugesData = (try? JSONEncoder().encode(newValue)) ?? Data() }
+    }
+
+    var checklist: [ChecklistItem] {
+        get { checklistData.flatMap { try? JSONDecoder().decode([ChecklistItem].self, from: $0) } ?? [] }
+        set { checklistData = newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue) }
     }
 
     var reportChoice: ReportChoice {

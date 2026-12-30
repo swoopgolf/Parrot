@@ -29,6 +29,7 @@ enum ProfileTest {
         testStableHash()
         testNearDuplicate()
         testSupersedes()
+        testChecklist()
         testHallucinationFilter()
         testWAVEncoder()
         testAIUsageCost()
@@ -751,6 +752,55 @@ enum ProfileTest {
             "What are the actual requirements for UK bank account? Prospect asked what's needed to open a UK business bank account as a Moroccan resident.",
             "France customer base de-risks Stripe acceptance Prospect has customers in France which helps with processor acceptance."))
         check("dedup empty strings safe", !CallAnalysisEngine.isNearDuplicate("", "anything"))
+    }
+
+    // The checklist: items travel with the profile, answers are kept for the
+    // whole call and sent back, and a profile without one is untouched.
+    static func testChecklist() {
+        let items = [ChecklistItem(key: "decider", label: "Who decides", guide: "The person who says yes."),
+                     ChecklistItem(key: "date", label: "Next date", guide: "A named day.")]
+        let p = CallProfile(name: "C", iconSystemName: "star", summary: "", isBuiltIn: false, sortOrder: 0,
+                            persona: "", tone: "", allowGeneralKnowledge: true,
+                            kinds: ProfilePresets.all()[0].kinds, gauges: [])
+        check("checklist: none by default", p.checklist.isEmpty && ProfileFile.contents(of: p).checklist == nil)
+        p.checklist = items
+        let file = try? ProfileFile.decode(ProfileFile.encode(p))
+        check("checklist: round-trips through a profile file", file?.profile.checklist == items)
+        p.checklist = (0..<9).map { ChecklistItem(key: "k\($0)", label: "l", guide: "g") }
+        check("checklist: nine items refused", (try? ProfileFile.decode(ProfileFile.encode(p))) == nil)
+        p.checklist = [items[0], items[0]]
+        check("checklist: a repeated key refused", (try? ProfileFile.decode(ProfileFile.encode(p))) == nil)
+
+        let plain = ClaudeAnalysisProvider.schema(kinds: p.kinds, gauges: [])
+        check("checklist: schema unchanged without one", (plain["properties"] as? [String: Any])?["checklist"] == nil)
+        let schema = ClaudeAnalysisProvider.schema(kinds: p.kinds, gauges: [], checklist: items)
+        check("checklist: required in the schema with one", (schema["required"] as? [String])?.contains("checklist") == true)
+
+        var request = AnalysisRequest(
+            transcript: "Them: hi", knownInsightTitles: [], references: [], instructions: "", callBrief: "",
+            allowGeneralKnowledge: true, knownDocumentNames: [], persona: "", counterpart: "x", kinds: [], gauges: [])
+        let before = ClaudeAnalysisProvider.analysisUserContent(request)
+        check("checklist: no section without one",
+              !before.contains(ClaudeAnalysisProvider.checklistRule) && !before.contains(ClaudeAnalysisProvider.coachMemoryRule))
+        request.checklist = items
+        request.checklistAnswers = ["decider": "The board, via a@b.co"]
+        request.recentCoachLines = ["Ask who signs, a@b.co?"]
+        let content = ClaudeAnalysisProvider.analysisUserContent(request)
+        check("checklist: answered item sent with its answer", content.contains("[x] decider (Who decides): The board, via a@b.co"))
+        check("checklist: open item sent with its guide", content.contains("[ ] date (Next date): A named day."))
+        check("checklist: earlier coach lines sent", content.contains("- Ask who signs, a@b.co?"))
+        var redactor = Redactor(hideNames: false)
+        let hidden = redactor.redact(request)
+        check("checklist: answers and coach lines redacted",
+              hidden.checklist == items && !(hidden.checklistAnswers["decider"] ?? "a@b.co").contains("a@b.co")
+              && !hidden.recentCoachLines[0].contains("a@b.co"))
+        let back = redactor.restore(AnalysisResult(insights: [], sentiment: [:], read: nil, coach: nil, resolved: [],
+                                                   checklist: ["decider": hidden.checklistAnswers["decider"] ?? ""]))
+        check("checklist: answers restored", back.checklist["decider"] == "The board, via a@b.co")
+
+        let parsed = try? ClaudeAnalysisProvider.parseAnalysisPayload(
+            #"{"insights": [], "sentiment": {"score": 50}, "resolved": [], "checklist": [{"key": "date", "answer": "Friday"}, {"key": "decider", "answer": ""}]}"#)
+        check("checklist: parsed, an empty answer is not a tick", parsed?.checklist == ["date": "Friday"])
     }
 
     // The model-side dedup verdict ("supersedes") — the 2026-07-17 call showed

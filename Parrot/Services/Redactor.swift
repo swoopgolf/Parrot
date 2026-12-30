@@ -146,6 +146,9 @@ extension Redactor {
             counterpart: r.counterpart,
             kinds: r.kinds,
             gauges: r.gauges)
+        copy.checklist = r.checklist
+        for (key, answer) in r.checklistAnswers { copy.checklistAnswers[key] = redact(answer) }
+        copy.recentCoachLines = r.recentCoachLines.map { redact($0) }
         copy.calendarContext = redact(r.calendarContext)
         copy.previousCallContext = redact(r.previousCallContext)
         copy.previousCallIsPrivate = r.previousCallIsPrivate
@@ -163,6 +166,7 @@ extension Redactor {
             sentiment: r.sentiment,
             read: r.read.map { restore($0) },
             coach: r.coach.map { restore($0) },
-            resolved: r.resolved.map { restore($0) })
+            resolved: r.resolved.map { restore($0) },
+            checklist: r.checklist.mapValues { restore($0) })
     }
 }
