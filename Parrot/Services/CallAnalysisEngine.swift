@@ -107,6 +107,10 @@ final class CallAnalysisEngine {
     /// always-on coach card ("Going well — now ask who signs off.").
     private(set) var coachLine: String?
     private(set) var activeProfile: CallProfile?
+    /// Checklist answers heard so far, by item key. Kept for the whole call, so
+    /// an answer that has left the transcript window is not asked for again.
+    private(set) var checklistAnswers: [String: String] = [:]
+    private var recentCoachLines: [String] = []
 
     /// Overall 0-100 "how is this call going" from the latest pass.
     var callScore: Int? { sentiment["score"] }
@@ -189,6 +193,7 @@ final class CallAnalysisEngine {
         meSeconds = 0
         themSeconds = 0
         sentiment = [:]; sentimentRead = nil; coachLine = nil
+        checklistAnswers = [:]; recentCoachLines = []
         activeProfile = profile
         callBrief = brief.trimmingCharacters(in: .whitespacesAndNewlines)
         self.calendarContext = calendarContext
@@ -426,6 +431,9 @@ final class CallAnalysisEngine {
             counterpart: profile?.counterpart ?? "the other person",
             kinds: profile?.kinds ?? [],
             gauges: profile?.gauges ?? [],
+            checklist: profile?.checklist ?? [],
+            checklistAnswers: checklistAnswers,
+            recentCoachLines: recentCoachLines,
             calendarContext: calendarContext,
             previousCallContext: previousCallContext,
             previousCallIsPrivate: previousCallIsPrivate,
@@ -454,7 +462,12 @@ final class CallAnalysisEngine {
             }
             sentiment = merged
             sentimentRead = result.read
-            if let coach = result.coach { coachLine = coach }
+            if let coach = result.coach {
+                coachLine = coach
+                recentCoachLines = (recentCoachLines + [coach]).suffix(6)
+            }
+            // The first answer stands: a later pass sees less of the call.
+            checklistAnswers.merge(result.checklist) { first, _ in first }
             // The model says these already-shown items were since dealt with in
             // the conversation — clear them so stale alerts don't pile up (and
             // so the post-call report shows them Handled, not Unresolved).
@@ -565,7 +578,9 @@ final class CallAnalysisEngine {
     /// can be rendered offscreen (`--copilot-snapshot`) without a live call.
     func seedForSnapshot(profile: CallProfile?, insights: [Insight],
                          sentiment: [String: Int], read: String?, coach: String? = nil,
-                         meSeconds: TimeInterval, themSeconds: TimeInterval, brief: String = "") {
+                         meSeconds: TimeInterval, themSeconds: TimeInterval, brief: String = "",
+                         checklistAnswers: [String: String] = [:]) {
+        self.checklistAnswers = checklistAnswers
         activeProfile = profile
         callBrief = brief
         self.insights = insights

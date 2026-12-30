@@ -190,6 +190,7 @@ final class ProfileStore {
             counterpart: profile.counterpart,
             allowGeneralKnowledge: profile.allowGeneralKnowledge,
             kinds: profile.kinds, gauges: profile.gauges)
+        copy.checklist = profile.checklist
         // A copy can't follow a built-in's report, so it keeps its own copy.
         copy.setCustomReport(profile.reportTemplate)
         copy.sharedID = UUID()
@@ -274,6 +275,7 @@ final class ProfileStore {
         p.gauges = f.gauges.map {
             SentimentGauge(id: UUID(), key: $0.key, label: $0.label, lowLabel: $0.low, highLabel: $0.high, colorHex: $0.color)
         }
+        p.checklist = f.checklist ?? []
         if file.privacy?.recommendOnDeviceOnly == true { p.onDeviceOnly = true }
         // A report equal to the built-in's own follows it again (editReport).
         let report = f.report ?? .standard

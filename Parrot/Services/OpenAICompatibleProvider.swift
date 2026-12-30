@@ -185,7 +185,8 @@ final class OpenAICompatibleProvider: AnalysisProvider {
             persona: request.persona, kinds: request.kinds,
             gauges: request.gauges, counterpart: request.counterpart)
         let userContent = ClaudeAnalysisProvider.analysisUserContent(request)
-        let schemaObj = ClaudeAnalysisProvider.schema(kinds: request.kinds, gauges: request.gauges)
+        let schemaObj = ClaudeAnalysisProvider.schema(kinds: request.kinds, gauges: request.gauges,
+                                                      checklist: request.checklist)
 
         let text = try await structuredChat(system: sys, user: userContent,
                                             schema: schemaObj, maxTokens: 1024, config: config)
@@ -195,7 +196,8 @@ final class OpenAICompatibleProvider: AnalysisProvider {
         let kindValidated = ClaudeAnalysisProvider.validatingKinds(
             sourceValidated, allowed: Set(request.kinds.map(\.key)))
         return AnalysisResult(insights: kindValidated, sentiment: parsed.sentiment,
-                              read: parsed.read, coach: parsed.coach, resolved: parsed.resolved)
+                              read: parsed.read, coach: parsed.coach, resolved: parsed.resolved,
+                              checklist: parsed.checklist)
     }
 
     func summarize(transcript: String, insightTitles: [String], bookmarks: [String] = [],

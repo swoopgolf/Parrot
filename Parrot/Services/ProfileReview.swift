@@ -73,6 +73,8 @@ struct ProfileChanges: Equatable {
         line("Summary", old?.summary, new.summary)
         line("Calls the other side", old?.counterpart, new.counterpart)
         line("Custom rules", old?.tone, new.tone)
+        let list = { (p: ProfileFile.Profile?) in (p?.checklist ?? []).map { "\($0.label): \($0.guide)" }.joined(separator: "\n") }
+        line("Checklist", list(old), list(new))
         if old?.icon != new.icon && old != nil { c.other.append(Line(label: "Icon", before: old?.icon ?? "", after: new.icon)) }
         if let old, old.allowGeneralKnowledge != new.allowGeneralKnowledge {
             c.other.append(Line(label: "Answer from general knowledge",

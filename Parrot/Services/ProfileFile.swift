@@ -43,6 +43,8 @@ struct ProfileFile: Codable {
         var allowGeneralKnowledge: Bool
         var kinds: [Kind]
         var gauges: [Gauge]
+        /// nil = no checklist.
+        var checklist: [ChecklistItem]? = nil
         /// nil = the Default report, word for word as today.
         var report: Report?
     }
@@ -122,6 +124,7 @@ struct ProfileFile: Codable {
             gauges: p.gauges.map {
                 Gauge(key: $0.key, label: $0.label, low: $0.lowLabel, high: $0.highLabel, color: $0.colorHex)
             },
+            checklist: p.checklist.isEmpty ? nil : p.checklist,
             report: p.reportTemplate.isStandard ? nil : p.reportTemplate)
     }
 
@@ -202,6 +205,13 @@ struct ProfileFile: Codable {
         for g in p.gauges {
             for (value, what) in [(g.key, "A gauge key"), (g.label, "A gauge name"), (g.low, "A gauge label"),
                                   (g.high, "A gauge label"), (g.color, "A gauge color")] { try text(value, what) }
+        }
+        let list = p.checklist ?? []
+        guard list.count <= 8 else { throw Refused(reason: "A checklist can have at most 8 items.") }
+        guard Set(list.map(\.key)).count == list.count else { throw Refused(reason: "Two checklist items share a key.") }
+        for i in list {
+            for (value, what) in [(i.key, "A checklist key"), (i.label, "A checklist name"),
+                                  (i.guide, "A checklist guide")] { try text(value, what) }
         }
         if let report = p.report {
             guard report.sections.count <= ReportTemplate.maxSections else { throw Refused(reason: "A report can have at most 8 sections.") }

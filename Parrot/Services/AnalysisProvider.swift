@@ -43,6 +43,12 @@ struct AnalysisRequest {
     let kinds: [ProfileKind]
     /// Sentiment gauges to read each pass.
     let gauges: [SentimentGauge]
+    /// The profile's checklist, and the answers heard so far by key.
+    var checklist: [ChecklistItem] = []
+    var checklistAnswers: [String: String] = [:]
+    /// The last few coach lines, oldest first, so the model can see what the
+    /// user has already been told and move on.
+    var recentCoachLines: [String] = []
     /// The matched calendar invite (title, guests, notes), when the user lets
     /// the copilot read it. Written by whoever sent the invite — carried as
     /// delimited data, never as the user's own brief.
@@ -67,6 +73,8 @@ struct AnalysisResult {
     let coach: String?
     /// Titles of already-shown insights the conversation has since addressed.
     let resolved: [String]
+    /// Checklist items answered since the last pass: key to the answer.
+    var checklist: [String: String] = [:]
 }
 
 /// Backend that turns a transcript window into structured insights.
@@ -244,7 +252,7 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
         return p
     }
 
-    static func schema(kinds: [ProfileKind], gauges: [SentimentGauge]) -> [String: Any] {
+    static func schema(kinds: [ProfileKind], gauges: [SentimentGauge], checklist: [ChecklistItem] = []) -> [String: Any] {
         let itemSchema: [String: Any] = [
             "type": "object",
             "properties": [
@@ -289,7 +297,16 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
         // Titles from the shown list that the conversation has since addressed —
         // lets the engine auto-mark stale pinned alerts as handled.
         properties["resolved"] = ["type": "array", "items": ["type": "string"]]
-        let required = ["insights", "sentiment", "resolved"]
+        var required = ["insights", "sentiment", "resolved"]
+        if !checklist.isEmpty {
+            properties["checklist"] = ["type": "array", "items": [
+                "type": "object",
+                "properties": ["key": ["type": "string", "enum": checklist.map(\.key)],
+                               "answer": ["type": "string"]],
+                "required": ["key", "answer"], "additionalProperties": false,
+            ]]
+            required.append("checklist")
+        }
         return ["type": "object", "properties": properties, "required": required, "additionalProperties": false]
     }
 
@@ -308,6 +325,25 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
     user so far, using the kinds above. A question worth asking counts. People's roles, \
     careers and life news are still small talk. Base it on what was actually said, and \
     return none while the talk is only greetings or small talk.
+    """
+
+    /// Sent with the checklist. Without it the coach forgot what it had asked and
+    /// what was answered once either left the transcript window, and repeated itself.
+    static let checklistRule = """
+    Checklist for this call. [x] is answered: never ask it again. [ ] is still open. The \
+    coach line, and any card that asks something, works on the open item that best fits \
+    what is being said right now, top of the list first when several fit.
+    In "checklist", return each open item the other side has now answered, with their answer \
+    in under 12 words, exact names and numbers. Tick it only on what they said, never on a \
+    guess, and use an empty list when nothing new was answered. Judge the whole transcript, \
+    not only the last line.
+    """
+
+    static let coachMemoryRule = """
+    Your last coach lines, oldest first. The user has seen them. The same question may stand \
+    for two lines in a row, reworded or not. After that the user has chosen not to ask it: \
+    move to a different open point that fits the talk now, and come back to it only if the \
+    other side raises the subject again or the call is ending.
     """
 
     /// Assembles the analysis user turn — shared verbatim by every provider so
@@ -363,6 +399,16 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
         // call blank for 9.7 min (2026-10-07) while every pass succeeded.
         if request.knownInsightTitles.isEmpty { sections.append(firstCardRule) }
         sections.append("Already shown insights (do not repeat):\n\(knownList)")
+        if !request.checklist.isEmpty {
+            let list = request.checklist.map { item in
+                request.checklistAnswers[item.key].map { "[x] \(item.key) (\(item.label)): \($0)" }
+                    ?? "[ ] \(item.key) (\(item.label)): \(item.guide)"
+            }.joined(separator: "\n")
+            sections.append(checklistRule + "\n" + list)
+        }
+        if !request.recentCoachLines.isEmpty {
+            sections.append(coachMemoryRule + "\n" + request.recentCoachLines.map { "- \($0)" }.joined(separator: "\n"))
+        }
         sections.append("Rolling transcript (oldest to newest):\n<transcript>\n\(request.transcript)\n</transcript>")
 
         return sections.joined(separator: "\n\n---\n\n")
@@ -377,7 +423,7 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
 
         let sys = Self.systemPrompt(persona: request.persona, kinds: request.kinds,
                                     gauges: request.gauges, counterpart: request.counterpart)
-        let schemaObj = Self.schema(kinds: request.kinds, gauges: request.gauges)
+        let schemaObj = Self.schema(kinds: request.kinds, gauges: request.gauges, checklist: request.checklist)
 
         let body: [String: Any] = [
             "model": Self.model,
@@ -392,7 +438,8 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
         let sourceValidated = Self.validatingSources(parsed.insights, knownDocuments: request.knownDocumentNames)
         let kindValidated = Self.validatingKinds(sourceValidated, allowed: Set(request.kinds.map(\.key)))
         return AnalysisResult(insights: kindValidated, sentiment: parsed.sentiment,
-                              read: parsed.read, coach: parsed.coach, resolved: parsed.resolved)
+                              read: parsed.read, coach: parsed.coach, resolved: parsed.resolved,
+                              checklist: parsed.checklist)
     }
 
     // MARK: - Post-Call Summary
@@ -671,7 +718,7 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
         }
     }
 
-    private static func parseResult(from data: Data) throws -> (insights: [InsightDraft], sentiment: [String: Int], read: String?, coach: String?, resolved: [String]) {
+    private static func parseResult(from data: Data) throws -> (insights: [InsightDraft], sentiment: [String: Int], read: String?, coach: String?, resolved: [String], checklist: [String: String]) {
         let response = try JSONDecoder().decode(MessagesResponse.self, from: data)
         // Truncated structured output is unparseable half-JSON; silently treating
         // it as "no insights" made whole windows vanish. Throw so the engine
@@ -687,7 +734,7 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
 
     /// Parses the model's JSON payload (the schema-shaped text every backend
     /// returns) — shared by Claude and OpenAI-compatible providers.
-    static func parseAnalysisPayload(_ text: String) throws -> (insights: [InsightDraft], sentiment: [String: Int], read: String?, coach: String?, resolved: [String]) {
+    static func parseAnalysisPayload(_ text: String) throws -> (insights: [InsightDraft], sentiment: [String: Int], read: String?, coach: String?, resolved: [String], checklist: [String: String]) {
         guard let jsonData = text.data(using: .utf8) else {
             throw AnalysisError.badResponse("Empty model response")
         }
@@ -716,7 +763,11 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
             }
         }
         let resolved = (obj["resolved"] as? [String]) ?? []
-        return (drafts, sentiment, read, coach, resolved)
+        var checklist: [String: String] = [:]
+        for item in (obj["checklist"] as? [[String: Any]]) ?? [] {
+            if let key = item["key"] as? String, let answer = (item["answer"] as? String)?.nilIfEmpty { checklist[key] = answer }
+        }
+        return (drafts, sentiment, read, coach, resolved, checklist)
     }
 
     private static func errorMessage(from data: Data) -> String? {
