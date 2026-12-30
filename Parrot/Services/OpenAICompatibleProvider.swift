@@ -188,8 +188,11 @@ final class OpenAICompatibleProvider: AnalysisProvider {
         let schemaObj = ClaudeAnalysisProvider.schema(kinds: request.kinds, gauges: request.gauges,
                                                       checklist: request.checklist)
 
+        // A model that thinks first counts it against this cap. On real mid-call
+        // passes Claude Sonnet 5.6 used 1,000 to 2,100 tokens, so 1024 threw the
+        // first answer away nearly every time and paid for a second.
         let text = try await structuredChat(system: sys, user: userContent,
-                                            schema: schemaObj, maxTokens: 1024, config: config)
+                                            schema: schemaObj, maxTokens: 4096, config: config)
         let parsed = try ClaudeAnalysisProvider.parseAnalysisPayload(text)
         let sourceValidated = ClaudeAnalysisProvider.validatingSources(
             parsed.insights, knownDocuments: request.knownDocumentNames)

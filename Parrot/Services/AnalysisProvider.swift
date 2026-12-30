@@ -331,8 +331,9 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
     /// what was answered once either left the transcript window, and repeated itself.
     static let checklistRule = """
     Checklist for this call. [x] is answered: never ask it again. [ ] is still open. The \
-    coach line, and any card that asks something, works on the open item that best fits \
-    what is being said right now, top of the list first when several fit.
+    coach line first deals with what the other side just said or asked. When that leaves a \
+    choice, work on the open item that fits the talk right now, top of the list first. An \
+    item that says when to ask it waits until then.
     In "checklist", return each open item the other side has now answered, with their answer \
     in under 12 words, exact names and numbers. Tick it only on what they said, never on a \
     guess, and use an empty list when nothing new was answered. Judge the whole transcript, \
@@ -340,10 +341,11 @@ final class ClaudeAnalysisProvider: AnalysisProvider {
     """
 
     static let coachMemoryRule = """
-    Your last coach lines, oldest first. The user has seen them. The same question may stand \
-    for two lines in a row, reworded or not. After that the user has chosen not to ask it: \
-    move to a different open point that fits the talk now, and come back to it only if the \
-    other side raises the subject again or the call is ending.
+    Your last coach lines, oldest first. The user has seen them. A question or statement that \
+    is already in this list twice, in any wording, is spent: do not give it again unless the \
+    other side has just raised that subject or the call is ending. Give a different open \
+    point that fits the talk now. If none fits, tell the user in a few words to keep \
+    listening and what to listen for, with no question. That is better than a repeat.
     """
 
     /// Assembles the analysis user turn — shared verbatim by every provider so

@@ -464,7 +464,7 @@ final class CallAnalysisEngine {
             sentimentRead = result.read
             if let coach = result.coach {
                 coachLine = coach
-                recentCoachLines = (recentCoachLines + [coach]).suffix(6)
+                recentCoachLines = (recentCoachLines + [coach]).suffix(12)
             }
             // The first answer stands: a later pass sees less of the call.
             checklistAnswers.merge(result.checklist) { first, _ in first }
