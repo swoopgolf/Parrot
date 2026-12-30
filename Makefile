@@ -117,6 +117,9 @@ bundle: build
 	@plutil -replace CFBundleShortVersionString -string "$(VERSION)"     $(PLIST)
 	@plutil -replace CFBundleVersion            -string "$(BUILD_NUM)"   $(PLIST)
 	@plutil -replace LSMinimumSystemVersion     -string "14.0"           $(PLIST)
+	@# A source build must not swap itself for the public release: that would drop
+	@# whatever this branch adds. No feed address means the updater never starts.
+	@plutil -remove SUFeedURL $(PLIST)
 	@# SwiftPM resource bundles + the UI fonts (Info.plist sets ATSApplicationFontsPath ".")
 	cp -R $(BINDIR)/*.bundle $(APP)/Contents/Resources/
 	cp Parrot/Fonts/*.otf $(APP)/Contents/Resources/
